@@ -105,7 +105,7 @@ The HTTP implementation will import these packages during Phase 2 rather than bu
 
 ## Crypto
 
-Vendored P-H-C Argon2: commit `f57e61e19229e23c4445b85494dbf7c07de721cb` (tag/describe snapshot `f57e61e`). License: dual CC0 1.0 / Apache-2.0, at the user's option. Sources: `argon2.c`, `core.c`, `encoding.c`, `ref.c`, `blake2/blake2b.c`. Feasibility spike uses m=19456 KiB, t=2, p=1 and a 32-byte hash with a 16-byte random salt.
+P-H-C Argon2 is a Git submodule from `https://github.com/P-H-C/phc-winner-argon2.git`, pinned at commit `f57e61e19229e23c4445b85494dbf7c07de721cb`. CI initializes submodules recursively. License: dual CC0 1.0 / Apache-2.0, at the user's option. Sources: `argon2.c`, `core.c`, `encoding.c`, `ref.c`, `blake2/blake2b.c`. Feasibility spike uses m=19456 KiB, t=2, p=1 and a 32-byte hash with a 16-byte random salt.
 
 ## Language Notes
 
