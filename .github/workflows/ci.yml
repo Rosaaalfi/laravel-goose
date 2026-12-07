@@ -153,5 +153,5 @@ jobs:
           if (-not $package) { throw "Release ZIP was not downloaded" }
           $checksum = "$($package.FullName).sha256"
           if (-not (Test-Path -LiteralPath $checksum -PathType Leaf)) { throw "Release checksum was not downloaded" }
-          gh release create "$env:GITHUB_REF_NAME" $package.FullName $checksum --title "$env:GITHUB_REF_NAME" --generate-notes
+          gh release create "$env:GITHUB_REF_NAME" $package.FullName $checksum --title "$env:GITHUB_REF_NAME" --generate-notes --repo "$env:GITHUB_REPOSITORY"
           if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed" }
