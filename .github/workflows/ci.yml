@@ -1,0 +1,105 @@
+name: CI and release
+
+on:
+  push:
+    branches:
+      - "**"
+    tags:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Goose v2026.5
+        shell: pwsh
+        run: |
+          $version = "v2026.5"
+          $archiveName = "goose-v2026.5-windows-x64.zip"
+          $downloadUrl = "https://github.com/aardappel/goose/releases/download/$version"
+          $installDir = Join-Path $env:RUNNER_TEMP "goose"
+          $archivePath = Join-Path $env:RUNNER_TEMP $archiveName
+          $checksumPath = Join-Path $env:RUNNER_TEMP "SHA256SUMS"
+          New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+          Invoke-WebRequest "$downloadUrl/$archiveName" -OutFile $archivePath
+          Invoke-WebRequest "$downloadUrl/SHA256SUMS" -OutFile $checksumPath
+          $checksumLine = Get-Content $checksumPath | Where-Object { $_ -match "\s$([regex]::Escape($archiveName))$" } | Select-Object -First 1
+          if (-not $checksumLine) { throw "Goose archive checksum is missing" }
+          $expected = ($checksumLine -split "\s+")[0].ToLowerInvariant()
+          $actual = (Get-FileHash $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "Goose archive SHA-256 mismatch" }
+          Expand-Archive -Path $archivePath -DestinationPath $installDir -Force
+          if (-not (Test-Path (Join-Path $installDir "goose.exe"))) { throw "goose.exe not found in release archive" }
+          Add-Content -Path $env:GITHUB_PATH -Value $installDir
+
+      - name: Check Goose toolchain and sources
+        shell: pwsh
+        run: |
+          goose version
+          if ($LASTEXITCODE -ne 0) { throw "goose version failed" }
+          goose toolchain
+          if ($LASTEXITCODE -ne 0) { throw "goose toolchain failed" }
+          goose fetch http/server.goose
+          if ($LASTEXITCODE -ne 0) { throw "goose fetch failed" }
+          goose fetch tests/sqlite_spike.goose
+          if ($LASTEXITCODE -ne 0) { throw "SQLite package fetch failed" }
+          goose check src/main.goose
+          if ($LASTEXITCODE -ne 0) { throw "foundation check failed" }
+          goose check http/server.goose
+          if ($LASTEXITCODE -ne 0) { throw "HTTP check failed" }
+
+      - name: Run debug tests
+        shell: pwsh
+        run: |
+          foreach ($test in @("tests/routing_test.goose", "tests/validation_test.goose", "tests/cookie_test.goose")) {
+            goose run --debug $test
+            if ($LASTEXITCODE -ne 0) { throw "Test failed: $test" }
+          }
+          New-Item -ItemType Directory -Force -Path "target/debug" | Out-Null
+          goose build --debug -o target/debug/sqlite_spike.exe tests/sqlite_spike.goose
+          if ($LASTEXITCODE -ne 0) { throw "SQLite spike build failed" }
+          & target/debug/sqlite_spike.exe
+          if ($LASTEXITCODE -ne 0) { throw "SQLite spike failed" }
+          goose build --debug -o target/debug/argon2_spike.exe crypto/argon2_spike.goose
+          if ($LASTEXITCODE -ne 0) { throw "Argon2id spike build failed" }
+          & target/debug/argon2_spike.exe
+          if ($LASTEXITCODE -ne 0) { throw "Argon2id spike failed" }
+
+      - name: Build server
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts/build.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: laravel-goose-windows-x64
+          path: target/releases/server.exe
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: laravel-goose-windows-x64
+          path: release
+
+      - name: Publish GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" "release/server.exe#laravel-goose-windows-x64.exe" --title "$env:GITHUB_REF_NAME" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed" }
