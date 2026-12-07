@@ -5,3 +5,4 @@ CLAUDE.md
 /target/*
 /tools/*
 /docs/*
+/example/goose/frontend/node_modules/

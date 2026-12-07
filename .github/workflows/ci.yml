@@ -22,6 +22,13 @@ jobs:
 
       - uses: ilammy/msvc-dev-cmd@v1
 
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: example/goose/frontend/package-lock.json
+
       - name: Install Goose v2026.5
         shell: pwsh
         run: |
@@ -55,10 +62,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "goose fetch failed" }
           goose fetch tests/sqlite_spike.goose
           if ($LASTEXITCODE -ne 0) { throw "SQLite package fetch failed" }
+          goose fetch example/goose/server.goose
+          if ($LASTEXITCODE -ne 0) { throw "Goose example dependency fetch failed" }
           goose check src/main.goose
           if ($LASTEXITCODE -ne 0) { throw "foundation check failed" }
           goose check http/server.goose
           if ($LASTEXITCODE -ne 0) { throw "HTTP check failed" }
+          goose check example/goose/server.goose
+          if ($LASTEXITCODE -ne 0) { throw "Goose example check failed" }
+
+      - name: Build Svelte example
+        shell: pwsh
+        working-directory: example/goose/frontend
+        run: |
+          npm.cmd ci
+          if ($LASTEXITCODE -ne 0) { throw "Svelte dependency installation failed" }
+          npm.cmd run build
+          if ($LASTEXITCODE -ne 0) { throw "Svelte build failed" }
 
       - name: Run debug tests
         shell: pwsh
@@ -67,24 +87,49 @@ jobs:
             goose run --debug $test
             if ($LASTEXITCODE -ne 0) { throw "Test failed: $test" }
           }
+          goose run --debug example/goose/server_test.goose
+          if ($LASTEXITCODE -ne 0) { throw "Goose example route tests failed" }
           New-Item -ItemType Directory -Force -Path "target/debug" | Out-Null
+          goose build --debug -o target/debug/goose_example.exe example/goose/server.goose
+          if ($LASTEXITCODE -ne 0) { throw "Goose example build failed" }
           goose build --debug -o target/debug/sqlite_spike.exe tests/sqlite_spike.goose
           if ($LASTEXITCODE -ne 0) { throw "SQLite spike build failed" }
           & target/debug/sqlite_spike.exe
           if ($LASTEXITCODE -ne 0) { throw "SQLite spike failed" }
-          goose build --debug -o target/debug/argon2_spike.exe crypto/argon2_spike.goose
-          if ($LASTEXITCODE -ne 0) { throw "Argon2id spike build failed" }
-          & target/debug/argon2_spike.exe
-          if ($LASTEXITCODE -ne 0) { throw "Argon2id spike failed" }
+          goose build --debug -o target/debug/session_store_test.exe src/session_store_test.goose
+          if ($LASTEXITCODE -ne 0) { throw "Session store test build failed" }
+          & target/debug/session_store_test.exe
+          if ($LASTEXITCODE -ne 0) { throw "Session store tests failed" }
+          goose build --debug -o target/debug/session_id_test.exe src/session_id_test.goose
+          if ($LASTEXITCODE -ne 0) { throw "Session ID test build failed" }
+          & target/debug/session_id_test.exe
+          if ($LASTEXITCODE -ne 0) { throw "Session ID tests failed" }
+          goose build --debug -o target/debug/session_state_test.exe src/session_state_test.goose
+          if ($LASTEXITCODE -ne 0) { throw "Session state test build failed" }
+          & target/debug/session_state_test.exe
+          if ($LASTEXITCODE -ne 0) { throw "Session state tests failed" }
+          goose build --debug -o target/debug/argon2_test.exe tests/argon2_test.goose
+          if ($LASTEXITCODE -ne 0) { throw "Argon2id wrapper build failed" }
+          & target/debug/argon2_test.exe
+          if ($LASTEXITCODE -ne 0) { throw "Argon2id wrapper tests failed" }
 
       - name: Build server
         shell: pwsh
         run: powershell -ExecutionPolicy Bypass -File scripts/build.ps1
 
+      - name: Package release
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev-$env:GITHUB_RUN_NUMBER" }
+          powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1 -Version $version
+          if ($LASTEXITCODE -ne 0) { throw "Release packaging failed" }
+
       - uses: actions/upload-artifact@v4
         with:
-          name: laravel-goose-windows-x64
-          path: target/releases/server.exe
+          name: laravel-goose-release-package
+          path: |
+            target/releases/laravel-goose-*.zip
+            target/releases/laravel-goose-*.zip.sha256
           if-no-files-found: error
 
   release:
@@ -96,7 +141,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: laravel-goose-windows-x64
+          name: laravel-goose-release-package
           path: release
 
       - name: Publish GitHub release
@@ -104,5 +149,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$env:GITHUB_REF_NAME" "release/server.exe#laravel-goose-windows-x64.exe" --title "$env:GITHUB_REF_NAME" --generate-notes
+          $package = Get-ChildItem release -Filter "laravel-goose-*.zip" -File | Select-Object -First 1
+          if (-not $package) { throw "Release ZIP was not downloaded" }
+          $checksum = "$($package.FullName).sha256"
+          if (-not (Test-Path -LiteralPath $checksum -PathType Leaf)) { throw "Release checksum was not downloaded" }
+          gh release create "$env:GITHUB_REF_NAME" $package.FullName $checksum --title "$env:GITHUB_REF_NAME" --generate-notes
           if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed" }

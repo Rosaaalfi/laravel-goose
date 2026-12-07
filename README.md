@@ -6,9 +6,14 @@ ready for production use.
 
 The current application example uses [Plod](https://github.com/kaitk/plod)
 with [goose-http](https://github.com/kaitk/goose-http). Routing, middleware,
-query validation, and cookie behavior have focused examples and tests. The
-database, session and CSRF, authentication, and framework-wide feature parity
-are not implemented yet.
+query validation, and cookie behavior have focused examples and tests.
+The [Svelte frontend example](example/goose/README.md) shows a separate
+JavaScript frontend calling a Goose API through Vite's development proxy.
+SQLite session payload storage, OS-CSPRNG-backed session IDs, and raw-JSON
+session-state operations have focused tests, including bounded dot-path reads,
+writes, and removals through objects and arrays. Typed session values, flash
+aging, request middleware, CSRF, authentication, the ORM, and framework-wide
+feature parity are not implemented yet.
 
 ## Requirements
 
@@ -35,6 +40,20 @@ The build script writes the checked executable to `target/debug/server.exe`
 and the optimized executable to `target/releases/server.exe`. The example
 server listens on port 18080.
 
+## Release package
+
+GitHub Actions builds a Windows x64 ZIP and SHA-256 checksum for each version
+tag and attaches both files to the GitHub Release. To create a package locally
+after building the release server:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/build.ps1
+powershell -ExecutionPolicy Bypass -File scripts/package-release.ps1 -Version 0.1.0
+```
+
+The package is written to `target/releases/` and includes the server executable,
+license, README, and `example/goose` sources.
+
 ## Tests
 
 Run the routing, validation, and cookie checks with Goose debug checks enabled:
@@ -43,16 +62,31 @@ Run the routing, validation, and cookie checks with Goose debug checks enabled:
 goose run --debug tests/routing_test.goose
 goose run --debug tests/validation_test.goose
 goose run --debug tests/cookie_test.goose
+goose run --debug example/goose/server_test.goose
 ```
 
-The SQLite and Argon2id programs are feasibility spikes, not integrated
-framework features. They require a native build:
+Build the Svelte example with `npm.cmd ci` and `npm.cmd run build` from
+`example/goose/frontend`; production assets are written to
+`target/debug/goose-example-frontend`. See the
+[example guide](example/goose/README.md) for the full local run steps.
+
+SQLite has a CRUD feasibility test and a server-side session payload store
+test. Argon2id hashing is available through a safe Goose wrapper; authentication
+does not yet use it. These tests require a native build:
 
 ```powershell
+git submodule update --init --recursive
+goose fetch tests/sqlite_spike.goose
 goose build --debug -o target/debug/sqlite_spike.exe tests/sqlite_spike.goose
 .\target\debug\sqlite_spike.exe
-goose build --debug -o target/debug/argon2_spike.exe crypto/argon2_spike.goose
-.\target\debug\argon2_spike.exe
+goose build --debug -o target/debug/session_store_test.exe src/session_store_test.goose
+.\target\debug\session_store_test.exe
+goose build --debug -o target/debug/session_id_test.exe src/session_id_test.goose
+.\target\debug\session_id_test.exe
+goose build --debug -o target/debug/session_state_test.exe src/session_state_test.goose
+.\target\debug\session_state_test.exe
+goose build --debug -o target/debug/argon2_test.exe tests/argon2_test.goose
+.\target\debug\argon2_test.exe
 ```
 
 ## Contributing
