@@ -38,8 +38,9 @@ jobs:
           $actual = (Get-FileHash $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($actual -ne $expected) { throw "Goose archive SHA-256 mismatch" }
           Expand-Archive -Path $archivePath -DestinationPath $installDir -Force
-          if (-not (Test-Path (Join-Path $installDir "goose.exe"))) { throw "goose.exe not found in release archive" }
-          Add-Content -Path $env:GITHUB_PATH -Value $installDir
+          $gooseExe = Get-ChildItem -LiteralPath $installDir -Filter "goose.exe" -File -Recurse | Select-Object -First 1
+          if (-not $gooseExe) { throw "goose.exe not found in release archive" }
+          Add-Content -Path $env:GITHUB_PATH -Value $gooseExe.DirectoryName
 
       - name: Check Goose toolchain and sources
         shell: pwsh
